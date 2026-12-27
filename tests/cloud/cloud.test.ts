@@ -105,7 +105,8 @@ describe.skipIf(!ok)('cloud runtime: namespace sandboxes (needs root)', () => {
       dataDir: join(TMP, 'data'),
       masterKey: randomBytes(32).toString('base64'),
       driver,
-      platform: { nodeDir: join(process.execPath, '../..'), stagecraftDir: REPO, caFile: CA },
+      platform: { nodeDir: join(process.execPath, '../..'), stagecraftDir: REPO, caFile: CA, extraMounts: [{ host: join(REPO, 'tests/fixtures'), sandbox: '/opt/fake' }] },
+      agentCommand: ['node', '/opt/fake/fake-claude.mjs'],
       previewDomain: DOMAIN,
       previewScheme: 'http',
       previewPort: edgePort,
@@ -218,7 +219,7 @@ describe.skipIf(!ok)('cloud runtime: namespace sandboxes (needs root)', () => {
       const lr = await edge(edgePort, sid, login.pathname + login.search);
       expect(lr.status).toBe(303);
       ownerCookie = String(lr.headers['set-cookie']).split(';')[0]!;
-      expect(String(lr.headers['set-cookie'])).toMatch(/HttpOnly; SameSite=Lax/);
+      expect(String(lr.headers['set-cookie'])).toMatch(/HttpOnly;.*SameSite=Lax/);
       const page = await edge(edgePort, sid, '/', { cookie: ownerCookie });
       expect(page.status).toBe(200);
       expect(page.body).toContain('<h1>007</h1>'); // dependency installed in the snapshot
@@ -293,6 +294,34 @@ const fs=require('fs');let seen=0;for(const p of fs.readdirSync('/proc').filter(
       walk(join(TMP, 'data', 'db'));
       for (const f of files) expect(readFileSync(f, 'utf8').includes(KEY), f).toBe(false);
       expect((await call(tenantToken, 'GET', '/v1/secrets')).body).toEqual(['ANTHROPIC_API_KEY']);
+    }, 60_000);
+
+    it('web-shell chat runs the agent in the sandbox: fixed command, key hidden, conversation kept', async () => {
+      const chat = async (prompt: string) => {
+        const r = await fetch(`${apiBase}/v1/sessions/${sid}/chat`, { method: 'POST', headers: { authorization: `Bearer ${tenantToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ prompt }) });
+        expect(r.status).toBe(200);
+        return (await r.text()).trim().split('\n').map((l) => JSON.parse(l));
+      };
+      const KEY = orch.store.getSecret(orch.store.tenants.acme!, 'ANTHROPIC_API_KEY')!;
+      const ev = await chat('hello cloud');
+      const text = ev.find((e) => e.type === 'text').text;
+      expect(text).toContain('Got: hello cloud');
+      expect(text).toContain('resume=none key=present mcp=yes perm=bypassPermissions');
+      const s = orch.store.sessions[sid]!;
+      expect(readFileSync(join(s.dir, 'workspace', 'NOTE.md'), 'utf8')).toContain('hello cloud');
+      const leak = await chat('LEAK the key');
+      const lt = leak.find((e) => e.type === 'text').text;
+      expect(lt).toContain('value=[secret]');
+      expect(JSON.stringify(leak)).not.toContain(KEY);
+      expect(lt).toMatch(/resume=fake-[0-9a-f]+/);
+      // Saved with the session (not in the DB file), without the key.
+      const saved = readFileSync(join(s.dir, 'chat.json'), 'utf8');
+      expect(JSON.parse(saved)).toHaveLength(2);
+      expect(saved).not.toContain(KEY);
+      expect(existsSync(join(s.dir, 'home', 'stagecraft-mcp.json'))).toBe(true);
+      // Without the org key the chat says what to do.
+      const other = await call(otherToken, 'POST', `/v1/sessions/${sid}/chat`, { prompt: 'x' });
+      expect(other.status).toBe(404);
     }, 60_000);
 
     it('tenants cannot see each other; tokens are scoped; everything is audited', async () => {

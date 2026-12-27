@@ -1,4 +1,5 @@
 import type { ChildProcess } from 'node:child_process';
+import { claudeArgs } from '@stagecraft/core';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { hmac, randomId, signToken } from './crypto.ts';
@@ -23,6 +24,8 @@ export interface PlatformMounts {
   stagecraftDir: string;
   /** Extra CA bundle for the egress chain (only when an intercepting upstream proxy exists). */
   caFile?: string;
+  /** More read-only mounts (agent CLIs, browsers). */
+  extraMounts?: MountSpec[];
 }
 
 export interface OrchestratorOptions {
@@ -41,7 +44,12 @@ export interface OrchestratorOptions {
   /** Sandboxes kept created and idle, ready to claim (warm pool). */
   warmPool?: number;
   log?: (m: string) => void;
+  /** Agent CLI in the sandbox; prompts are appended as Claude Code headless args. Default ['claude']. */
+  agentCommand?: string[];
 }
+
+/** Tenant secret that holds the agent's API key (set by an admin). */
+export const AGENT_SECRET = 'ANTHROPIC_API_KEY';
 
 const STAGECRAFT_PORT = 4400;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -96,7 +104,7 @@ export class Orchestrator {
     installFirewall(this.o.egressPort ?? EGRESS_PORT);
     await this.egress.listen(this.o.egressPort ?? EGRESS_PORT);
     // Sessions that were running when the control plane stopped are asleep now.
-    for (const s of Object.values(this.store.sessions)) if (s.status === 'running' || s.status === 'starting') s.status = 'sleeping';
+    for (const s of Object.values(this.store.sessions)) if (s.status === 'running' || s.status === 'starting') s.status = s.runtime === 'local' ? 'offline' : 'sleeping';
     this.store.save();
     await this.fillPool();
     this.sweeper = setInterval(() => void this.sweep(), 5000);
@@ -132,6 +140,7 @@ export class Orchestrator {
       { host: join(p.stagecraftDir, 'package.json'), sandbox: '/opt/stagecraft/package.json' },
     ];
     if (p.caFile) m.push({ host: p.caFile, sandbox: '/opt/stagecraft/ca.crt' });
+    m.push(...(p.extraMounts ?? []));
     return m;
   }
 
@@ -284,6 +293,7 @@ export class Orchestrator {
   }
 
   previewUrl(s: SessionRec): string {
+    if (s.runtime === 'local') return s.localUrl ?? '';
     const port = this.o.previewPort && ![80, 443].includes(this.o.previewPort) ? `:${this.o.previewPort}` : '';
     return `${this.o.previewScheme ?? 'https'}://${s.id}.${this.o.previewDomain}${port}`;
   }
@@ -306,12 +316,13 @@ export class Orchestrator {
     this.checkPolicy(t);
     const id = randomId('s', 8);
     const dir = join(this.o.dataDir, 'sessions', id);
-    const s: SessionRec = { id, tenant: t.id, workspace: ws.id, branch: branch ?? `proto/${id}`, status: 'starting', dir };
+    const s: SessionRec = { id, tenant: t.id, workspace: ws.id, branch: branch ?? `proto/${id}`, status: 'starting', dir, runtime: 'cloud' };
     this.store.sessions[id] = s;
     this.store.save();
     const t0 = Date.now();
     this.snapshots.restore(ws.snapshot, join(dir, 'workspace'));
     const wdir = join(dir, 'workspace');
+    mkdirSync(join(dir, 'home'), { recursive: true });
     try {
       git(wdir, 'checkout', '--quiet', '-B', s.branch);
     } catch {
@@ -402,6 +413,7 @@ export class Orchestrator {
     if (!s) return Promise.reject(new CloudError(`No session "${sid}"`, 404));
     if (s.status === 'running') return Promise.resolve(s);
     if (s.status === 'stopped') return Promise.reject(new CloudError('Session was stopped', 410));
+    if (s.runtime === 'local') return Promise.reject(new CloudError('This session runs on a builder machine. Start `stagecraft connect` there.', 409));
     const existing = this.resuming.get(sid);
     if (existing) return existing;
     const p = (async () => {
@@ -440,7 +452,7 @@ export class Orchestrator {
   async sweep() {
     const now = Date.now();
     for (const s of Object.values(this.store.sessions)) {
-      if (s.status !== 'running') continue;
+      if (s.status !== 'running' || s.runtime === 'local') continue;
       const p = this.tenant(s.tenant).policy;
       if (s.startedAt && now - Date.parse(s.startedAt) > p.maxSessionSec * 1000) {
         this.log(`session ${s.id} hit the wall-clock cap`);
@@ -473,6 +485,58 @@ export class Orchestrator {
     let out = r.out;
     for (const v of Object.values(secretEnv)) if (v.length >= 6) out = out.split(v).join('[secret]');
     return { exitCode: r.code, output: out };
+  }
+
+  /**
+   * One agent turn in the session's sandbox (web shell chat). The caller gives only a prompt: the
+   * command is fixed. The API key comes from the tenant secret store and lives only in this
+   * process's environment. Home (agent conversation state) persists per session.
+   */
+  spawnAgent(sid: string, prompt: string): { child: ChildProcess; secrets: string[] } {
+    const s = this.store.sessions[sid];
+    const l = s && this.live.get(sid);
+    if (!s || !l) throw new CloudError('Session is not running', 409);
+    const t = this.tenant(s.tenant);
+    const key = this.store.getSecret(t, AGENT_SECRET);
+    if (!key) throw new CloudError(`No ${AGENT_SECRET} secret for this organization. An admin adds it with PUT /v1/secrets/${AGENT_SECRET}.`, 412);
+    const home = join(s.dir, 'home');
+    mkdirSync(home, { recursive: true });
+    const mcp = { mcpServers: { stagecraft: { command: 'node', args: ['/opt/stagecraft/packages/cli/src/bin.ts', 'mcp'] } } };
+    writeFileSync(join(home, 'stagecraft-mcp.json'), JSON.stringify(mcp));
+    const cmd = [...(this.o.agentCommand ?? ['claude']), ...claudeArgs(prompt, { resume: s.agentSession, mcpConfig: '/home/sandbox/stagecraft-mcp.json', sandboxed: true })];
+    this.touch(sid);
+    const child = l.sb.exec(cmd, {
+      env: { HOME: '/home/sandbox', STAGECRAFT_URL: `http://127.0.0.1:${STAGECRAFT_PORT}` },
+      secretEnv: { [AGENT_SECRET]: key },
+      mounts: [{ host: home, sandbox: '/home/sandbox', writable: true }],
+    });
+    return { child, secrets: [key] };
+  }
+
+  /** A runner on a builder's machine announced itself: create or re-attach its local session. */
+  attachLocal(tenantId: string, info: { session?: string; name: string; localUrl: string; branch?: string; repo?: string }): SessionRec {
+    const t = this.tenant(tenantId);
+    let s = info.session ? this.store.sessions[info.session] : undefined;
+    if (s && (s.tenant !== t.id || s.runtime !== 'local' || s.status === 'stopped')) s = undefined;
+    if (!s) {
+      const id = randomId('l', 8);
+      s = { id, tenant: t.id, workspace: info.repo ?? 'local', branch: info.branch ?? 'local', status: 'running', dir: join(this.o.dataDir, 'sessions', id), runtime: 'local' };
+      this.store.sessions[id] = s;
+      this.store.audit(`${t.id}:runner`, 'session.local.create', id, { name: info.name });
+    }
+    if (!/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\/?$/.test(info.localUrl)) throw new CloudError('localUrl must be http://localhost:<port>');
+    Object.assign(s, { status: 'running', localUrl: info.localUrl.replace(/\/$/, ''), runnerName: info.name.slice(0, 80), branch: info.branch ?? s.branch, startedAt: new Date().toISOString() });
+    s.lastActiveAt = s.startedAt;
+    this.store.save();
+    return s;
+  }
+
+  detachLocal(sid: string) {
+    const s = this.store.sessions[sid];
+    if (s && s.runtime === 'local' && s.status === 'running') {
+      s.status = 'offline';
+      this.store.save();
+    }
   }
 
   stats(sid: string) {

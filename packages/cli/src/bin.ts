@@ -14,6 +14,7 @@ import { checkCommand, describeCommand, matrixCommand, tokensCommand } from './c
 import { shareCommand } from './share.ts';
 import { hookCommand } from './hook.ts';
 import { discoverCommand } from './discover.ts';
+import { connect, connectArgs, CONNECT_HELP } from './connect.ts';
 
 const HELP = `stagecraft — prototype in the real product on mock data
 
@@ -46,7 +47,7 @@ Usage:
                                   Share link to a frozen copy of the current view (viewers: explore + comment)
   stagecraft mocks generate --openapi <spec> | --types <file.ts> --type Name:/path [--out D] [--seed N]
                                   Generate typed seed data, mock handlers and edge states (stagecraft/generated)
-${GITHUB_HELP}  stagecraft mcp                  Run the MCP server on stdio (used by Claude Code, Codex, Cursor)
+${GITHUB_HELP}${CONNECT_HELP}  stagecraft mcp                  Run the MCP server on stdio (used by Claude Code, Codex, Cursor)
 `;
 
 function flag(args: string[], name: string) {
@@ -139,6 +140,13 @@ async function main() {
     }
     case 'mocks':
       return mocksCommand(cwd, sub, rest, log);
+    case 'connect': {
+      const c = await connect(cwd, connectArgs(args));
+      const bye = () => void c.close().then(() => process.exit(0));
+      process.on('SIGINT', bye);
+      process.on('SIGTERM', bye);
+      return null;
+    }
     case 'mcp':
       await import('@stagecraft/mcp/bin');
       return null;

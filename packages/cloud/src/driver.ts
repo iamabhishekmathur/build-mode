@@ -26,6 +26,8 @@ export interface ExecOptions {
   cwd?: string;
   /** Extra env visible only to this process (agent API keys). */
   secretEnv?: Record<string, string>;
+  /** Extra mounts for this process only (the agent's persistent home). */
+  mounts?: MountSpec[];
 }
 
 export interface Sandbox {
@@ -82,7 +84,7 @@ export class NamespaceDriver implements SandboxDriver {
       const bw: string[] = ['--die-with-parent', '--new-session', '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--unshare-cgroup-try', '--unshare-user', '--uid', '1000', '--gid', '1000', '--hostname', 'sandbox', '--cap-drop', 'ALL'];
       for (const p of SYSTEM_RO) if (existsSync(p)) bw.push('--ro-bind', p, p);
       for (const p of MASK) if (existsSync(p)) bw.push(...(statSync(p).isDirectory() ? ['--tmpfs', p] : ['--ro-bind', '/dev/null', p]));
-      for (const m of spec.mounts) bw.push(m.writable ? '--bind' : '--ro-bind', m.host, m.sandbox);
+      for (const m of [...spec.mounts, ...(opts.mounts ?? [])]) bw.push(m.writable ? '--bind' : '--ro-bind', m.host, m.sandbox);
       bw.push('--bind', spec.workspace, '/workspace', '--tmpfs', '/tmp', '--proc', '/proc', '--dev', '/dev', '--chdir', opts.cwd ?? '/workspace');
       // Env goes through the process environment, never argv: argv is readable in /proc/<pid>/cmdline.
       // The spawn env is exactly this object (nothing inherited from the host).

@@ -6,3 +6,4 @@ export * from './define.ts';
 export * from './share.ts';
 export * from './generate.ts';
 export * from './pii.ts';
+export * from './agent.ts';

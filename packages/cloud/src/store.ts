@@ -48,7 +48,14 @@ export interface SessionRec {
   tenant: string;
   workspace: string;
   branch: string;
-  status: 'starting' | 'running' | 'sleeping' | 'stopped' | 'failed';
+  status: 'starting' | 'running' | 'sleeping' | 'stopped' | 'failed' | 'offline';
+  /** cloud: a sandbox on our hosts. local: a runner on the builder's machine (`stagecraft connect`). */
+  runtime?: 'cloud' | 'local';
+  /** Agent conversation id, so the next prompt continues the same conversation. */
+  agentSession?: string;
+  /** Local runtime: the preview URL on the builder's machine, and the runner's label. */
+  localUrl?: string;
+  runnerName?: string;
   sandbox?: string;
   ip?: string;
   startedAt?: string;

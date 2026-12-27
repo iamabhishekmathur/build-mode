@@ -17,20 +17,27 @@ Everything in this repo runs on one machine: the dev proxy, mocks, the panel, th
 
 The plan is in cloud.md.
 
-## 2. Desktop app (FR-201)
+## 2. Web app in place of the desktop app (FR-201)
 
-**Why not here:** macOS GUI build and signing.
+**Decision:** a web app, not a desktop app. A PM opens a URL and installs nothing. A local runner (`stagecraft connect`) covers what desktop was for: strict mode, private networks and the builder's own agent sign-in.
 
-**Design.** Electron or Tauri shell with three panes:
-1. **Agent chat:** the agent CLI in a PTY (`node-pty`), or the Claude Agent SDK for Claude Code.
-2. **Live preview:** a webview on the proxy URL, so the panel and comments come for free.
-3. **Workspace picker:** reads `stagecraft.config.ts`, runs `stagecraft workspace clone/link`, `report`, `doctor`.
+**Built:** the web app (prototypes, streamed agent chat, live preview), the chat runtime for cloud and local, and the runner. See [cloud.md](cloud.md#web-app-and-local-runtime).
 
-Logs come from `GET /__stagecraft/api/dev/logs`. Runtime switch (local or cloud) points the webview and the PTY at a different proxy. About 4–6 weeks for an MVP shell. The hard parts are already services this app calls.
+**To finish:**
+- SSO sign-in;
+- share links for local sessions;
+- proxy support in the runner;
+- a Safari check;
+- design polish with real users.
 
 ## 3. Multi-tenant control plane (FR-1402, FR-1501..1507, NFR-102/104/106)
 
-**Why not here:** needs identity providers, Stripe, a database and an audit pipeline.
+**Built in `packages/cloud`:**
+- tenants and hashed tokens;
+- two roles (admin, builder);
+- per-tenant policy, usage metering per minute, spend caps with an 80% alert, an audit log, and encrypted secrets.
+
+**Why the rest is not built here:** it needs identity providers, Stripe and Postgres.
 
 **Design.**
 - Postgres tables: `orgs`, `members(role: org_admin|workspace_admin|builder|viewer)`, `workspaces(repo, github_installation)`, `prototypes(branch, pr)`, `shares`, `feedback`, `usage_events`, `audit_log`.

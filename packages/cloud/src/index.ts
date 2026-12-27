@@ -8,3 +8,5 @@ export * from './snapshots.ts';
 export * from './orchestrator.ts';
 export * from './edge.ts';
 export * from './api.ts';
+export * from './chat.ts';
+export * from './runner.ts';

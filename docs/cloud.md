@@ -20,6 +20,32 @@ Status:
 | `api.ts` | `/v1` control plane. Bearer tokens are stored as scrypt hashes. Roles are `admin` and `builder`. Cross-tenant access → 404. Audit log. | FR-1503 (metering) |
 | `store.ts`, `crypto.ts` | JSON state file (mode 600, atomic writes). AES-256-GCM secrets: a per-tenant DEK, sealed by the master KEK. | NFR-102 |
 
+## Web app and local runtime
+
+The product is a web app, like Lovable or Claude Design. There is no desktop app; this replaces FR-201. The API serves the app at `/`. It has three panes:
+- a prototypes list;
+- agent chat, streamed;
+- a live preview at desktop, tablet and phone widths.
+
+One app drives two runtimes:
+
+| | Cloud | Local (`stagecraft connect`) |
+|---|---|---|
+| Code, dev server, preview | Sandbox on our hosts | Builder's machine |
+| Agent | Runs in the sandbox; may run commands (the sandbox is the boundary) | Runs on the machine; may edit files and use Stagecraft tools only |
+| Agent key | Org secret `ANTHROPIC_API_KEY`, in the agent process env only | The builder's own Claude Code sign-in |
+| Preview in the app | Edge URL; signed login link → partitioned cookie | `http://localhost:<port>` framed directly |
+| Strict mode (FR-205) | Refused (403) | Allowed |
+| Chat transcript | Saved with the session | Memory only; never written in the cloud |
+
+- **The runner** opens one outbound WebSocket (`/v1/runner`) with the builder's token. The cloud can only send a prompt or a stop request. The agent command is fixed on the machine.
+- **Sign-in** puts the token in an HttpOnly, SameSite=Strict cookie. Every write needs the `x-stagecraft-csrf` header. The page has a strict CSP and cannot be framed. SSO replaces tokens later (FR-1502).
+- **Known gaps:**
+  - local previews work only for the builder's own browser on that machine;
+  - share links from a local session still need `stagecraft share` and a tunnel;
+  - the runner does not use corporate HTTP proxies yet;
+  - it is not tested in Safari: framing `http://localhost` from an https page there is unverified.
+
 Run it: `STAGECRAFT_MASTER_KEY=… STAGECRAFT_ADMIN_TOKEN=… STAGECRAFT_EDGE_SECRET=… STAGECRAFT_PREVIEW_DOMAIN=preview.example.com npx stagecraft-cloud`. The entrypoint is `src/bin.ts`.
 
 ## Request flow
@@ -48,29 +74,50 @@ Who can attack what, and how we stop it.
 
 ## Firecracker driver (next)
 
-This container has no `/dev/kvm`, so the driver is not built or tested here. It plugs in behind the same `SandboxDriver` interface. The orchestrator, edge, API and tests need no change.
+This container has no `/dev/kvm`, so the driver is not built or tested here. It plugs in behind the same `SandboxDriver` interface. The orchestrator, edge, API, chat and tests need no change.
 
+**What it needs: infrastructure**
+- **Hosts with KVM:**
+  - bare metal;
+  - or, since February 2026, EC2 VMs with nested virtualization. This started on Intel 8th-generation types (C8i, M8i, R8i) and expanded in June 2026; check the live list. No Graviton.
+  - Nested is cheaper per host but adds virtualization overhead. I have not measured that overhead; measure it before you choose.
+- **A host image:** a recent LTS kernel, cgroups v2 (v1 slows snapshot restore), the Firecracker and jailer binaries, nftables. SMT off and the other steps in Firecracker's production host guide.
+- **A guest kernel and rootfs build pipeline:**
+  - a minimal `vmlinux`;
+  - an ext4 base image with Node LTS, git, Chromium, the agent CLIs and `/opt/stagecraft`;
+  - rebuilt and signed on each release.
+
+**What it needs: code (my estimate: 3–5 weeks for one engineer who knows KVM)**
 - **Jailer:**
-  - one jailer per VM: chroot, its own uid/gid, seccomp, and a cgroup that `cgroups.ts` already manages;
-  - the KVM process is the only thing on the host side.
-- **Rootfs:**
-  - a read-only ext4 base image (Node LTS, git, Chromium, agent CLIs, `/opt/stagecraft`);
-  - a per-VM overlay;
-  - the workspace snapshot as a second block device, so tar restore goes away.
+  - one jailer per VM: chroot, its own uid/gid, the default seccomp filters, and a cgroup that `cgroups.ts` already manages;
+  - a watchdog that kills hung VMMs.
+- **Disks:**
+  - the read-only base image;
+  - a per-VM writable overlay;
+  - the workspace as a second block device. Then tar restore goes away. This matters for real repos with 300 MB+ `node_modules`.
 - **Network:**
   - a tap device per VM, which replaces the veth;
-  - the same `10.231.n.0/24` plan and the same nftables rules.
-- **Exec:**
-  - a small guest agent on vsock (exec, env, cwd, stdout/stderr streams);
-  - it implements `Sandbox.exec`, and secrets go over vsock.
+  - the same `10.231.n.0/24` plan and the same nftables rules;
+  - tap devices made ahead in the warm pool, because creating them during restore is slow.
+- **Guest agent on vsock:**
+  - exec with env, cwd and stdout/stderr streams;
+  - it implements `Sandbox.exec`, and secrets go over vsock, never into the image or the kernel command line;
+  - the agent's persistent home becomes a small per-session disk.
 - **Warm starts:**
-  - Firecracker snapshot/restore of a booted VM with `stagecraft` preloaded;
-  - published numbers are about 125 ms boot and less than 5 MiB overhead per VM (Firecracker docs);
-  - I have not measured them here.
-- **Fleet (NFR-208, 2,000 concurrent):**
-  - bare-metal hosts (KVM in nested cloud VMs is slow or not available);
+  - snapshot/restore of a booted VM with `stagecraft` loaded.
+  - Firecracker documents boot in about 125 ms. Third-party restore numbers range from single-digit to tens of milliseconds. I have measured none of them.
+  - Clones of one snapshot share RNG state and identity. Each clone must reseed its entropy and get new IDs after restore; Firecracker warns about this.
+- **Stats and limits:** read memory and CPU from the VM's cgroup, so `stats()` and the limits keep working.
+
+**What it needs: around the code**
+- **Fleet:**
   - a scheduler that bin-packs by memory;
-  - one orchestrator per host plus a central store. Replace the JSON store with Postgres.
+  - one orchestrator per host plus a central store (Postgres in place of the JSON file);
+  - the preview edge in front of all hosts, routing by session.
+- **Security:**
+  - a pen test of the whole layer before any multi-tenant beta (NFR-108);
+  - the master key in a KMS.
+- **Test:** the same `tests/cloud` suite, run against the Firecracker driver on a KVM CI runner.
 
 ## Measured here (namespace driver, small fixture repo)
 
@@ -85,6 +132,6 @@ Caveat: the fixture has one dependency. A real repo has a 300 MB+ `node_modules`
 
 ## Long poles (not code)
 
-- A bare-metal fleet with KVM.
+- KVM hosts: bare metal, or EC2 VMs with nested virtualization (since 2026).
 - A third-party pen test of this layer (NFR-108) before any multi-tenant beta.
 - SOC 2 controls for the KEK. Move the master key to a KMS or HSM. Today it comes from env.

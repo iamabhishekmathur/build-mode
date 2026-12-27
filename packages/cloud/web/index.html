@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Stagecraft</title>
+<link rel="stylesheet" href="/app/app.css">
+<script type="module" src="/app/app.js"></script>
+</head>
+<body>
+<div id="signin" class="signin" hidden>
+  <form id="signin-form" class="card">
+    <h1 class="brand">Stagecraft</h1>
+    <p class="muted">Prototype in your real product, on mock data.</p>
+    <label for="token">Access token</label>
+    <input id="token" name="token" type="password" autocomplete="off" placeholder="sct_…" required>
+    <p class="hint">Ask your admin for a token. Single sign-on comes later.</p>
+    <p id="signin-error" class="error" role="alert"></p>
+    <button class="primary" type="submit">Sign in</button>
+  </form>
+</div>
+
+<div id="app" class="app" hidden>
+  <header class="top">
+    <span class="brand">Stagecraft</span>
+    <span id="org" class="muted"></span>
+    <span class="grow"></span>
+    <button id="signout" class="ghost" type="button">Sign out</button>
+  </header>
+
+  <nav class="side" aria-label="Prototypes">
+    <div class="side-head">
+      <h2>Prototypes</h2>
+      <button id="new" class="small" type="button">New</button>
+    </div>
+    <ul id="sessions" class="list"></ul>
+    <p id="no-sessions" class="muted pad" hidden>No prototypes yet.</p>
+  </nav>
+
+  <main id="main" class="main">
+    <section id="empty" class="empty">
+      <div class="card wide">
+        <h2>Start a prototype</h2>
+        <div id="new-panel">
+          <h3>In the cloud</h3>
+          <p class="muted">A private sandbox with your repo, its dependencies and Stagecraft. Nothing to install.</p>
+          <div id="cloud-off" class="notice" hidden>Your organization turned cloud sandboxes off. Use your machine instead.</div>
+          <form id="start-form" class="row">
+            <label class="sr" for="ws-select">Repository</label>
+            <select id="ws-select"></select>
+            <button class="primary" type="submit">Start</button>
+          </form>
+          <details>
+            <summary>Add a repository</summary>
+            <form id="ws-form" class="row">
+              <label class="sr" for="repo-url">Repository URL</label>
+              <input id="repo-url" type="url" placeholder="https://github.com/acme/web" required>
+              <button type="submit">Add</button>
+            </form>
+            <p class="hint">The first build installs dependencies. Later builds with the same lockfile reuse it.</p>
+          </details>
+          <p id="new-error" class="error" role="alert"></p>
+          <h3>On your machine</h3>
+          <p class="muted">Code and preview stay on your machine. Run this in the repo:</p>
+          <pre class="cmd"><code id="connect-cmd"></code></pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="workspace" class="work" hidden>
+      <div class="tabs" role="tablist">
+        <button id="tab-chat" role="tab" aria-selected="true" type="button">Chat</button>
+        <button id="tab-preview" role="tab" aria-selected="false" type="button">Preview</button>
+      </div>
+      <div id="chat" class="chat">
+        <div class="chat-head">
+          <div>
+            <h2 id="s-title"></h2>
+            <p id="s-meta" class="muted"></p>
+          </div>
+          <span class="grow"></span>
+          <button id="s-stop-session" class="ghost small" type="button">End</button>
+        </div>
+        <div id="banner" class="notice" hidden></div>
+        <ol id="turns" class="turns" aria-live="polite"></ol>
+        <form id="composer" class="composer">
+          <label class="sr" for="prompt">Message the agent</label>
+          <textarea id="prompt" rows="3" placeholder="Describe the change. For example: add an empty state to the orders list"></textarea>
+          <div class="row end">
+            <span id="agent-status" class="muted"></span>
+            <span class="grow"></span>
+            <button id="stop" type="button" hidden>Stop</button>
+            <button id="send" class="primary" type="submit">Send</button>
+          </div>
+        </form>
+      </div>
+      <div id="preview" class="preview">
+        <div class="bar">
+          <div class="seg" role="group" aria-label="Width">
+            <button type="button" data-w="" aria-pressed="true">Desktop</button>
+            <button type="button" data-w="820" aria-pressed="false">Tablet</button>
+            <button type="button" data-w="390" aria-pressed="false">Phone</button>
+          </div>
+          <span class="grow"></span>
+          <button id="reload" class="ghost small" type="button">Reload</button>
+          <a id="open-tab" class="small" target="_blank" rel="noopener">Open</a>
+        </div>
+        <div class="stage"><iframe id="frame" title="Prototype preview"></iframe></div>
+      </div>
+    </section>
+  </main>
+</div>
+</body>
+</html>

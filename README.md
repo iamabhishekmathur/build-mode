@@ -30,8 +30,8 @@ Panel tour: switch **Persona** and **Account** state, then press **💬** and cl
 | `checks` | fast (types + lint), components (design-system hygiene), visual (state matrix + detectors), a11y (axe), Figma fidelity, token map, matrix view, handoff gate, PR description. |
 | `github` | Prototype branches, draft PRs, preview comments + checks, branch-from, ready-for-review behind the gate, multi-repo PR sets. No merge. |
 | `mcp` | `stagecraft-mcp`: 48 tools for the agent (states, scenarios, mocks, tapes, feedback, checks, GitHub, dev logs/restart…). |
-| `cli` | `init`, `dev`, `doctor`, `report`, `guide`, `discover`, `mocks generate`, `check …`, `matrix`, `describe`, `share`, `pr …`, `workspace …`, `agents sync/check`, `hook …`. Templates for agent instructions and 9 skills. |
-| `cloud` | Own sandbox layer (OQ-8): namespace sandboxes (bubblewrap, netns, cgroups), egress allowlist proxy, snapshots, orchestrator (sleep/resume, caps, strict mode), preview edge, control-plane API, encrypted secrets. Firecracker driver planned. |
+| `cli` | `init`, `dev`, `doctor`, `report`, `guide`, `discover`, `mocks generate`, `check …`, `matrix`, `describe`, `share`, `connect`, `pr …`, `workspace …`, `agents sync/check`, `hook …`. Templates for agent instructions and 9 skills. |
+| `cloud` | Own sandbox layer (OQ-8): namespace sandboxes (bubblewrap, netns, cgroups), egress allowlist proxy, snapshots, orchestrator (sleep/resume, caps, strict mode), preview edge, control-plane API, encrypted secrets, web app (chat + live preview), runner socket for local mode. Firecracker driver planned. |
 | `evals` | Eval harness: runs Claude Code headless on prototyping tasks and checks the result automatically. |
 
 Reference apps in `examples/`:
@@ -67,12 +67,12 @@ agent ──MCP──▶ stagecraft-mcp ──▶ control API (same sessions) ·
 | | 102 monorepo | ◐ | Apps listed; no picker. Multi-repo products ✅ ([docs](docs/multi-repo.md)). |
 | | 103 setup agent | ◐ | The customer's agent + `setup` skill + `init`, `dev_logs`, `dev_restart`. Measured by T-SET-01/02/03. No hosted setup agent. |
 | | 104 auto-fix | ◐ | CSP strip, env denylist, `.env.stagecraft`, auth/env guidance, restart. Node version switching not automated. |
-| | 105 setup report | ✅ | `stagecraft report` → Markdown for the setup PR; MCP `setup_report`. No desktop app to show it in. |
+| | 105 setup report | ✅ | `stagecraft report` → Markdown for the setup PR; MCP `setup_report`. Not yet shown in the web app. |
 | | 106 setup PR | ◐ | `init` writes only allowed paths; `pr open` (fake GitHub). Production build proven free of mock strings, not compared byte for byte. |
 | | 107 setup cache | ✅ | Snapshots keyed by tenant + repo + lockfile hash (`packages/cloud`). |
 | | 108 doctor | ✅ | Plus workspace and OpenAPI drift checks. |
 | | 109 state discovery | ✅ | `stagecraft discover`. Recall on reference apps 10/15 = 67% (target 70%). |
-| Runtime | 201 desktop app | ✗ | Design in docs/remaining.md. |
+| Runtime | 201 desktop app → web app | ◐ | Replaced by a web app: chat, live preview, cloud or local runtime (`stagecraft connect`). No SSO yet. See docs/cloud.md. |
 | | 202 local runtime | ✅ | `stagecraft dev`. Sends nothing to any Stagecraft server (there is none). |
 | | 203–205 cloud | ◐ | Built and tested on the namespace driver; multi-tenant microVM driver not built. See docs/cloud.md. |
 | | 206 logs | ✅ | `dev_logs`, secret values masked. |

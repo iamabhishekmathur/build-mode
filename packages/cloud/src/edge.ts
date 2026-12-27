@@ -8,6 +8,8 @@ export interface EdgeOptions {
   edgeSecret: string;
   /** Set Secure on cookies (true behind TLS). */
   secureCookies?: boolean;
+  /** Web app origin that may frame previews (frame-ancestors). */
+  appOrigin?: string;
 }
 
 function cookies(req: IncomingMessage): Record<string, string> {
@@ -86,7 +88,10 @@ export class Edge {
       const c = signToken(this.o.edgeSecret, { sid, role: 'owner' }, 12 * 3600);
       res.writeHead(303, {
         location: '/',
-        'set-cookie': `sc_edge_${sid}=${encodeURIComponent(c)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=43200${this.o.secureCookies ? '; Secure' : ''}`,
+        // Behind TLS the preview lives on its own site and is framed by the web app: the cookie must be
+        // SameSite=None to work in the frame, and Partitioned (CHIPS) so browsers that block
+        // third-party cookies still keep it, scoped to the web app's site.
+        'set-cookie': `sc_edge_${sid}=${encodeURIComponent(c)}; Path=/; HttpOnly; Max-Age=43200${this.o.secureCookies ? '; SameSite=None; Secure; Partitioned' : '; SameSite=Lax'}`,
         'cache-control': 'no-store',
         'x-robots-tag': 'noindex, nofollow',
       });
@@ -112,7 +117,12 @@ export class Edge {
     if (this.isOwner(req, sid)) headers['x-stagecraft-edge'] = this.orch.ownerHeader(sid);
     headers['x-forwarded-host'] = req.headers.host;
     const up = http.request({ hostname: target.ip, port: target.port, method: req.method, path: req.url, headers }, (r) => {
-      res.writeHead(r.statusCode ?? 502, { ...r.headers, 'x-robots-tag': 'noindex, nofollow' });
+      const h: http.OutgoingHttpHeaders = { ...r.headers, 'x-robots-tag': 'noindex, nofollow' };
+      if (this.o.appOrigin) {
+        delete h['x-frame-options'];
+        h['content-security-policy'] = [String(r.headers['content-security-policy'] ?? ''), `frame-ancestors 'self' ${this.o.appOrigin}`].filter(Boolean).join(', ');
+      }
+      res.writeHead(r.statusCode ?? 502, h);
       r.pipe(res);
     });
     up.on('error', () => this.fail(res, 502, 'The sandbox did not answer.'));
