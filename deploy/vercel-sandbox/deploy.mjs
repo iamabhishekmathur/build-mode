@@ -17,7 +17,7 @@ import { ProxyAgent, fetch as ufetch } from 'undici';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2);
-const hours = Number(args[args.indexOf('--hours') + 1] || 5) || 5;
+const hours = Number(args[args.indexOf("--hours") + 1] || 0.75) || 0.75;
 const selftest = !args.includes('--no-selftest');
 const log = (m) => console.log(`[deploy] ${m}`);
 
