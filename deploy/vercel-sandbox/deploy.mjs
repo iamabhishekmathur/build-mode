@@ -84,7 +84,7 @@ log(`creating the VM (${hours} h)`);
 let sb;
 for (const h of [hours, 0.75]) {
   try {
-    sb = await Sandbox.create({ ...creds, ports: [8080, 8443], timeout: Math.round(h * 3600_000), resources: { vcpus: 8 } });
+    sb = await Sandbox.create({ ...creds, ports: [8080, 8443], timeout: Math.round(h * 3600_000), resources: { vcpus: 4 } });
     break;
   } catch (e) {
     log(`create failed with ${h} h: ${e.message}`);
