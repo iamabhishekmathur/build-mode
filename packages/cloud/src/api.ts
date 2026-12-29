@@ -211,7 +211,7 @@ export class Api {
       return send(res, 200, { tenant: t.id, adminToken: tok.token });
     }
     if (p[0] !== 'v1') throw new CloudError('Not found', 404);
-    const r = `${m} /${p.slice(1).map((x, i) => (i > 0 && !['sleep', 'resume', 'agent', 'chat', 'stop'].includes(x) ? ':id' : x)).join('/')}`;
+    const r = `${m} /${p.slice(1).map((x, i) => (i > 0 && !['sleep', 'resume', 'agent', 'chat', 'stop', 'login'].includes(x) ? ':id' : x)).join('/')}`;
     switch (r) {
       case 'GET /me': {
         const t = needTenant();

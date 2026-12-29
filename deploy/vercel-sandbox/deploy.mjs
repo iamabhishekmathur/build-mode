@@ -117,7 +117,7 @@ await sh("for m in $(awk '$2 ~ /^\\/proc\\// {print $2}' /proc/mounts | sort -r)
 await sh('npm i -g --no-audit --no-fund @anthropic-ai/claude-code >/tmp/claude-install.log 2>&1; which claude');
 
 log('installing Stagecraft');
-await sh('mkdir -p /opt/stagecraft && tar -xzf /tmp/stagecraft.tgz -C /opt/stagecraft && cd /opt/stagecraft && npm ci --no-audit --no-fund >/tmp/npm-ci.log 2>&1 || (tail -40 /tmp/npm-ci.log; exit 1)');
+await sh('mkdir -p /opt/stagecraft && tar -xzf /tmp/stagecraft.tgz -C /opt/stagecraft && cd /opt/stagecraft && (npm ci --no-audit --no-fund && npm run build) >/tmp/npm-ci.log 2>&1 || (tail -40 /tmp/npm-ci.log; exit 1)');
 
 log('making the demo repository');
 await sh(`set -e
