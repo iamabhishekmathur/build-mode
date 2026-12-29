@@ -195,3 +195,30 @@ describe('local runtime: stagecraft connect + web app (FR-205, web shell)', () =
     expect((await chat(sid, 'back again')).events.some((e) => e.type === 'result' && e.ok)).toBe(true);
   });
 });
+
+describe('single-host preview edge (one public origin, e.g. a Vercel Sandbox port)', () => {
+  it('picks the session from the sign-in link or ?__edge_sid=, then from a partitioned cookie', async () => {
+    const { Edge, signToken } = await import('@stagecraft/cloud');
+    const o2 = new Orchestrator({ dataDir: join(TMP, 'data-sh'), masterKey: randomBytes(32).toString('base64'), driver: new NamespaceDriver(), platform: { nodeDir: '/', stagecraftDir: REPO }, previewDomain: 'p.example', previewOrigin: 'https://p.example', edgeSecret: 's'.repeat(32), log: () => {} });
+    o2.store.sessions.sabcd1234 = { id: 'sabcd1234', tenant: 't', workspace: 'w', branch: 'b', status: 'running', dir: '/x', runtime: 'cloud' };
+    expect(o2.previewUrl(o2.store.sessions.sabcd1234!)).toBe('https://p.example/?__edge_sid=sabcd1234');
+    expect(o2.ownerLoginUrl(o2.store.sessions.sabcd1234!)).toMatch(/^https:\/\/p\.example\/__edge\/login\?t=/);
+    const e = new Edge(o2, { previewDomain: 'p.example', edgeSecret: 's'.repeat(32), secureCookies: true, singleHost: true, appOrigin: 'https://app.example' });
+    const port = await e.listen(0, '127.0.0.1');
+    const u = `http://127.0.0.1:${port}`;
+    const r1 = await fetch(`${u}/orders?__edge_sid=sabcd1234&x=1`, { redirect: 'manual' });
+    expect(r1.status).toBe(303);
+    expect(r1.headers.get('location')).toBe('/orders?x=1');
+    expect(r1.headers.get('set-cookie')).toMatch(/sc_edge_active=sabcd1234;.*SameSite=None; Secure; Partitioned/);
+    const t = signToken('s'.repeat(32), { sid: 'sabcd1234', role: 'owner', login: true }, 60);
+    const r2 = await fetch(`${u}/__edge/login?t=${encodeURIComponent(t)}`, { redirect: 'manual' });
+    expect(r2.status).toBe(303);
+    expect(r2.headers.getSetCookie().map((c) => c.split('=')[0])).toEqual(['sc_edge_sabcd1234', 'sc_edge_active']);
+    // No cookie and no parameter: no session.
+    expect((await fetch(u + '/')).status).toBe(404);
+    // With the cookie: routed to the session (its sandbox is not running here → 503).
+    expect((await fetch(u + '/', { headers: { cookie: 'sc_edge_active=sabcd1234' } })).status).toBe(503);
+    expect((await fetch(u + '/', { headers: { cookie: 'sc_edge_active=../../x' } })).status).toBe(404);
+    await e.close();
+  });
+});

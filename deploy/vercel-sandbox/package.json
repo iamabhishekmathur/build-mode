@@ -1,0 +1,8 @@
+{
+  "name": "stagecraft-deploy-vercel-sandbox",
+  "private": true,
+  "type": "module",
+  "description": "Deploy Stagecraft cloud into a Vercel Sandbox microVM, for trying it out.",
+  "scripts": { "deploy": "node deploy.mjs" },
+  "dependencies": { "@vercel/sandbox": "5.4.1", "undici": "^7.16.0" }
+}

@@ -38,6 +38,8 @@ export interface OrchestratorOptions {
   previewScheme?: 'https' | 'http';
   /** Port the edge listens on (only for building URLs in dev). */
   previewPort?: number;
+  /** Single-host previews (see EdgeOptions.singleHost): the edge's one public origin. */
+  previewOrigin?: string;
   edgeSecret: string;
   upstreamProxy?: string;
   egressPort?: number;
@@ -289,11 +291,13 @@ export class Orchestrator {
 
   ownerLoginUrl(s: SessionRec): string {
     const t = signToken(this.o.edgeSecret, { sid: s.id, role: 'owner', login: true }, 600);
+    if (this.o.previewOrigin) return `${this.o.previewOrigin}/__edge/login?t=${encodeURIComponent(t)}`;
     return `${this.previewUrl(s)}/__edge/login?t=${encodeURIComponent(t)}`;
   }
 
   previewUrl(s: SessionRec): string {
     if (s.runtime === 'local') return s.localUrl ?? '';
+    if (this.o.previewOrigin) return `${this.o.previewOrigin}/?__edge_sid=${s.id}`;
     const port = this.o.previewPort && ![80, 443].includes(this.o.previewPort) ? `:${this.o.previewPort}` : '';
     return `${this.o.previewScheme ?? 'https'}://${s.id}.${this.o.previewDomain}${port}`;
   }

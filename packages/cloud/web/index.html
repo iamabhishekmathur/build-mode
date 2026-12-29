@@ -83,6 +83,16 @@
           <button id="s-stop-session" class="ghost small" type="button">End</button>
         </div>
         <div id="banner" class="notice" hidden></div>
+        <form id="key-form" class="notice" hidden>
+          <p><strong>Add an Anthropic API key</strong> so the agent can run in cloud sandboxes. It is encrypted and only the agent process sees it.</p>
+          <div class="row">
+            <label class="sr" for="key">Anthropic API key</label>
+            <input id="key" type="password" autocomplete="off" placeholder="sk-ant-…" required>
+            <button class="primary" type="submit">Save</button>
+          </div>
+          <p id="key-error" class="error" role="alert"></p>
+        </form>
+        <p id="key-ask" class="notice" hidden>Cloud chat needs an Anthropic API key. Ask an admin of your organization to add it.</p>
         <ol id="turns" class="turns" aria-live="polite"></ol>
         <form id="composer" class="composer">
           <label class="sr" for="prompt">Message the agent</label>

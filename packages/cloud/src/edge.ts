@@ -10,6 +10,12 @@ export interface EdgeOptions {
   secureCookies?: boolean;
   /** Web app origin that may frame previews (frame-ancestors). */
   appOrigin?: string;
+  /**
+   * One preview origin for all sessions (hosts that give one URL per port, no wildcard DNS).
+   * The active session is a cookie, set by the sign-in link or by ?__edge_sid=. One preview per
+   * browser at a time. Prefer per-session subdomains in production: they isolate sessions by origin.
+   */
+  singleHost?: boolean;
 }
 
 function cookies(req: IncomingMessage): Record<string, string> {
@@ -53,7 +59,20 @@ export class Edge {
     return new Promise<void>((r) => this.server.close(() => r()));
   }
 
+  private cookieAttrs(maxAge: number) {
+    // Behind TLS the preview lives on its own site and is framed by the web app: the cookie must be
+    // SameSite=None to work in the frame, and Partitioned (CHIPS) so browsers that block
+    // third-party cookies still keep it, scoped to the web app's site.
+    return `Path=/; HttpOnly; Max-Age=${maxAge}${this.o.secureCookies ? '; SameSite=None; Secure; Partitioned' : '; SameSite=Lax'}`;
+  }
+
   private sessionId(req: IncomingMessage): string | null {
+    if (this.o.singleHost) {
+      const url = new URL(req.url ?? '/', 'http://x');
+      const ok = (v: unknown) => (typeof v === 'string' && /^[a-z0-9]{4,40}$/.test(v) ? v : null);
+      if (url.pathname === '/__edge/login') return ok(verifyToken<{ sid: string }>(this.o.edgeSecret, url.searchParams.get('t') ?? undefined)?.sid);
+      return ok(url.searchParams.get('__edge_sid')) ?? ok(cookies(req).sc_edge_active);
+    }
     const host = String(req.headers.host ?? '').split(':')[0]!.toLowerCase();
     const suffix = `.${this.o.previewDomain.toLowerCase()}`;
     if (!host.endsWith(suffix)) return null;
@@ -74,8 +93,13 @@ export class Edge {
 
   private async handle(req: IncomingMessage, res: ServerResponse) {
     const sid = this.sessionId(req);
-    if (!sid) return this.fail(res, 404, 'Unknown preview host.');
+    if (!sid) return this.fail(res, 404, this.o.singleHost ? 'Open the preview from the Stagecraft app.' : 'Unknown preview host.');
     const url = new URL(req.url ?? '/', 'http://x');
+    if (this.o.singleHost && url.searchParams.has('__edge_sid')) {
+      url.searchParams.delete('__edge_sid');
+      res.writeHead(303, { location: url.pathname + url.search, 'set-cookie': `sc_edge_active=${sid}; ${this.cookieAttrs(43200)}`, 'cache-control': 'no-store' });
+      return res.end();
+    }
     if (url.pathname === '/robots.txt') {
       res.writeHead(200, { 'content-type': 'text/plain', 'x-robots-tag': 'noindex, nofollow' });
       return res.end('User-agent: *\nDisallow: /\n');
@@ -88,10 +112,7 @@ export class Edge {
       const c = signToken(this.o.edgeSecret, { sid, role: 'owner' }, 12 * 3600);
       res.writeHead(303, {
         location: '/',
-        // Behind TLS the preview lives on its own site and is framed by the web app: the cookie must be
-        // SameSite=None to work in the frame, and Partitioned (CHIPS) so browsers that block
-        // third-party cookies still keep it, scoped to the web app's site.
-        'set-cookie': `sc_edge_${sid}=${encodeURIComponent(c)}; Path=/; HttpOnly; Max-Age=43200${this.o.secureCookies ? '; SameSite=None; Secure; Partitioned' : '; SameSite=Lax'}`,
+        'set-cookie': [`sc_edge_${sid}=${encodeURIComponent(c)}; ${this.cookieAttrs(43200)}`, ...(this.o.singleHost ? [`sc_edge_active=${sid}; ${this.cookieAttrs(43200)}`] : [])],
         'cache-control': 'no-store',
         'x-robots-tag': 'noindex, nofollow',
       });

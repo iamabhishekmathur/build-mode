@@ -154,6 +154,9 @@ function renderHead() {
   else if (s.status === 'offline') b.append('The runner on ', s.runnerName || 'the builder machine', ' is offline. Run stagecraft connect there again.');
   else if (s.status === 'starting') b.append('Starting the sandbox…');
   else if (s.status === 'failed') b.append('The sandbox failed to start. ', s.error ? s.error.split('\n')[0] : '');
+  const needKey = s.runtime !== 'local' && !state.me.agentKey;
+  $('key-form').hidden = !needKey || state.me.role !== 'admin';
+  $('key-ask').hidden = !needKey || state.me.role === 'admin';
   $('send').disabled = state.busy || s.status !== 'running';
   loadFrame(s);
 }
@@ -201,6 +204,19 @@ $('s-stop-session').addEventListener('click', async () => {
   await api(`/v1/sessions/${s.id}`, { method: 'DELETE' });
   location.hash = '';
   await refresh();
+});
+
+$('key-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  $('key-error').textContent = '';
+  try {
+    await api('/v1/secrets/ANTHROPIC_API_KEY', { method: 'PUT', body: { value: $('key').value.trim() } });
+    $('key').value = '';
+    state.me = await api('/v1/me');
+    renderHead();
+  } catch (e) {
+    $('key-error').textContent = e.message;
+  }
 });
 
 // ---------- chat ----------

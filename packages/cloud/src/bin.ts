@@ -28,13 +28,18 @@ const orch = new Orchestrator({
   previewDomain: need('STAGECRAFT_PREVIEW_DOMAIN'),
   previewScheme: (process.env.STAGECRAFT_PREVIEW_SCHEME as 'http' | 'https') ?? 'https',
   previewPort: process.env.STAGECRAFT_PREVIEW_PUBLIC_PORT ? Number(process.env.STAGECRAFT_PREVIEW_PUBLIC_PORT) : undefined,
+  previewOrigin: process.env.STAGECRAFT_PREVIEW_ORIGIN,
   edgeSecret: need('STAGECRAFT_EDGE_SECRET'),
   upstreamProxy: process.env.STAGECRAFT_UPSTREAM_PROXY,
   warmPool: Number(process.env.STAGECRAFT_WARM_POOL ?? 0),
 });
 await orch.start();
-const api = new Api(orch, need('STAGECRAFT_ADMIN_TOKEN'));
-const edge = new Edge(orch, { previewDomain: need('STAGECRAFT_PREVIEW_DOMAIN'), edgeSecret: need('STAGECRAFT_EDGE_SECRET'), secureCookies: (process.env.STAGECRAFT_PREVIEW_SCHEME ?? 'https') === 'https' });
+const secure = (process.env.STAGECRAFT_PREVIEW_SCHEME ?? 'https') === 'https';
+const previewOrigin = process.env.STAGECRAFT_PREVIEW_ORIGIN;
+const appOrigin = process.env.STAGECRAFT_APP_ORIGIN;
+const frameSrc = previewOrigin ? [previewOrigin] : [`${secure ? 'https' : 'http'}://*.${need('STAGECRAFT_PREVIEW_DOMAIN')}:*`];
+const api = new Api(orch, need('STAGECRAFT_ADMIN_TOKEN'), { frameSrc, secureCookies: !!appOrigin?.startsWith('https://') });
+const edge = new Edge(orch, { previewDomain: need('STAGECRAFT_PREVIEW_DOMAIN'), edgeSecret: need('STAGECRAFT_EDGE_SECRET'), secureCookies: secure, appOrigin, singleHost: !!previewOrigin });
 const apiPort = await api.listen(Number(process.env.STAGECRAFT_API_PORT ?? 8080), process.env.STAGECRAFT_API_HOST ?? '127.0.0.1');
 const edgePort = await edge.listen(Number(process.env.STAGECRAFT_EDGE_PORT ?? 8443));
 orch.log(`API on :${apiPort}, preview edge on :${edgePort}, driver ${driver.name}`);
